@@ -3,12 +3,15 @@ const EACH = 30, HOLD = 30 * 60e3, KEEP = 21, WAIT = 4, BOSS = 'Rem', HIST = 40,
 const $ = i => document.getElementById(i);
 const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const a in p) a in e ? e[a] = p[a] : e.setAttribute(a, p[a]); e.append(...k); return e; };
 const mem = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
-const FIL = { free: 'To send', todo: 'Needs me', sent: 'Waiting', replied: 'Replied', closed: 'Closed', mine: 'Sent by me' };
+const FIL = { free: 'To send', mine: 'My emails', every: 'All emails' };
 const VERB = { doing: 'started', sent: 'sent', replied: 'got a reply from', no: 'closed (said no)', bounced: 'closed (bounced)', '': 'put back' };
 const now = () => Math.round(Date.now() + off); // the server's clock, so a wrong phone clock can't break anything
-const day = (t = now()) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-const clock = t => new Date(t).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' });
-const when = t => !t ? 'before this page' : day(t) === day() ? clock(t) : new Date(t).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }) + ', ' + clock(t);
+// India is always 5 and a half hours ahead, so the date is plain arithmetic. The formatters are made once: making one is slow.
+const day = (t = now()) => new Date(t + 198e5).toISOString().slice(0, 10);
+const fmt = o => { const f = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', ...o }); return t => f.format(t); };
+const fTime = fmt({ hour: 'numeric', minute: '2-digit' }), fDate = fmt({ day: 'numeric', month: 'short' }), fWeek = fmt({ weekday: 'short' });
+const clock = t => fTime(t);
+const when = t => !t ? 'before this page' : day(t) === day() ? clock(t) : fDate(t) + ', ' + clock(t);
 const size = n => !n ? '' : (n >= 1e6 ? n / 1e6 + 'M' : n / 1e3 + 'K') + '+ downloads';
 const touch = matchMedia('(pointer:coarse)').matches;
 let opens = {}; try { opens = JSON.parse(mem.get('ely-opens') || '{}'); } catch {}
@@ -17,7 +20,7 @@ try { drafts = JSON.parse(mem.get('ely-drafts') || '{}'); } catch {}
 
 const note = m => { $('note').hidden = !m; $('noteT').textContent = m || ''; };
 const gate = (t, p) => { $('gate').hidden = false; $('desk').hidden = $('team').hidden = $('nav').hidden = $('goal').hidden = true; $('gT').textContent = t; $('gP').textContent = p; $('names').hidden = true; };
-function toast(m, undo) { clearTimeout(tt); $('toast').hidden = false; $('toast').firstChild.textContent = m; const b = $('toast').lastChild; b.hidden = !undo; b.onclick = () => { $('toast').hidden = true; undo(); }; tt = setTimeout(() => $('toast').hidden = true, 8000); }
+function toast(m, undo) { clearTimeout(tt); $('toast').hidden = false; $('toast').firstChild.textContent = m; const b = $('toast').lastChild; b.hidden = !undo; b.onclick = () => { $('toast').hidden = true; undo(); }; tt = setTimeout(() => $('toast').hidden = true, 6000); }
 async function copy(t, m) { try { await navigator.clipboard.writeText(t); toast(m + ' copied'); } catch { toast('Copy was blocked. Press and hold the text to copy it.'); } }
 
 // state: one record per lead, {st, by, at, m, d, h: [{st, by, at}]}
@@ -32,7 +35,7 @@ const live = s => !!s.st && s.st !== 'doing';
 const real = s => (s.h || []).filter((x, i, h) => !x.fix && !h[i + 1]?.fix);
 const repAt = s => { let t = 0; for (const x of [...(s.h || [])].reverse()) { if (x.st !== 'replied') break; t = x.at; } return t; };
 const answered = s => !!real(s).pop()?.a;
-const due = s => s.st === 'sent' && !!s.sa && day(s.sa) <= day(now() - WAIT * 864e5) && !real(s).some(x => x.f);
+const due = s => s.st === 'sent' && !!s.sa && now() - s.sa > (WAIT - 1) * 864e5 && day(s.sa) <= day(now() - WAIT * 864e5) && !real(s).some(x => x.f);
 const waits = s => s.st === 'replied' && !answered(s); // a person wrote back and nobody has answered yet
 
 class Taken extends Error {}
@@ -94,12 +97,12 @@ const next = () => run(async () => {
   if (line.length > 12) throw { code: 'busy' };
   toast('No leads left to send. New ones arrive tomorrow.');
 });
-function show(l) { sel = l.id; tab = 'leads'; if (innerWidth < 821) scrollTo(0, 0); }
+function show(l) { sel = l.id; tab = 'leads'; }
 const mark = (l, st) => run(async () => {
   const old = state.get(l.id) || {}, text = drafts[l.id], first = st === 'sent' && !live(old), seen = old.at || 0;
   // A lead you were still writing may have been renewed by "opened", so only check the owner for the first send.
   const rec = await change(l, st, first ? { m: text && text !== l.m1 ? text.slice(0, 5000) : '' } : { seen, fix: live(old) && (st === 'sent' || group(old) === 'closed') });
-  sel = first ? null : l.id;
+  sel = first ? null : l.id; if (first) swap = true, homeY = 0; delete panel[l.id];
   const n = mine(me).today + (first && state.get(l.id)?.at !== rec.at ? 1 : 0);
   toast(first ? (n && n % 15 === 0 ? `That is ${n} today from you. Switch to another Gmail, or stop here.` : `${l.c} sent. That is ${n} from you today.`) : st === '' ? `${l.c} is free for anyone again` : `${l.c}: ${st === 'no' ? 'said no' : st}`,
     () => run(async () => { await change(l, live(old) ? old.st : 'doing', { seen: rec.at, undo: live(old) ? old : { ...old, by: me } }); sel = l.id; if (first && rec.m) drafts[l.id] = rec.m; keys.card = ''; }));
@@ -114,14 +117,14 @@ function mine(p) {
 const pic = (src, name, alt, txt) => el('div', { className: 'pic' }, el('img', { src, alt }), el('div', {}, el('p', { textContent: txt }), el('a', { className: 'btn', href: src, download: name, textContent: 'Save picture' })));
 // Opens Meta's own public ad library, so anyone can see in one tap if a company pays for Facebook or Instagram ads.
 const ads = l => el('a', { className: 'btn', target: '_blank', rel: 'noopener', textContent: 'See their Meta ads', href: 'https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&media_type=all&search_type=keyword_unordered&q=' + encodeURIComponent(l.c) });
+// A part that stays closed until someone needs it, and stays open while the page updates.
+const folds = new Set(), panel = {};
+const fold = (key, title, ...kids) => { const d = el('details', {}, el('summary', { textContent: title }), el('div', { className: 'fold' }, ...kids)); d.open = folds.has(key); d.firstChild.onclick = () => d.open ? folds.delete(key) : folds.add(key); return d; };
+const go2 = (l, p) => { p ? panel[l.id] = p : delete panel[l.id]; $('toast').hidden = true; keys.card = ''; draw(); };
+const num = (n, t, ...kids) => el('section', { className: 'stp' }, el('h3', {}, el('b', { textContent: n }), t), ...kids);
 function card(l) {
   const box = $('lead');
-  if (!l) {
-    const left = all().filter(x => !S(x).st).length, k = 'none' + busy + !!left; if (keys.card === k) return; keys.card = k;
-    box.replaceChildren(el('div', { className: 'empty' }, el('h3', { textContent: left ? 'Ready for the next one?' : 'All sent for now' }), el('p', { textContent: left ? 'Tap the button and a lead is yours. Nobody else can take it while you write.' : 'New leads arrive tomorrow. Check the replies while you wait.' }), left ? el('button', { className: 'main big', textContent: 'Get my next lead', disabled: busy, onclick: next }) : ''));
-    return;
-  }
-  const s = S(l), k = [l.id, s.st, s.by, s.at, (s.h || []).length, busy, me, !!opens[l.id], bcc].join('|');
+  const s = S(l), k = [l.id, s.st, s.by, s.at, (s.h || []).length, busy, me, !!opens[l.id], bcc, panel[l.id], due(s)].join('|');
   if (keys.card === k) return;
   const typing = /^(msg|rep|ans)$/.test(document.activeElement?.id) ? [document.activeElement.id, document.activeElement.selectionStart, document.activeElement.selectionEnd, document.activeElement.scrollTop] : null;
   keys.card = k;
@@ -134,19 +137,20 @@ function card(l) {
     const link = () => { const E = encodeURIComponent, m = ta.value; A.href = 'mailto:' + l.e + '?subject=' + E(l.s) + (bcc ? '&bcc=' + E(bcc) : '') + '&body=' + E(m.replace(/\n/g, '\r\n')); G.href = 'https://mail.google.com/mail/?view=cm&fs=1&to=' + E(l.e) + '&su=' + E(l.s) + (bcc ? '&bcc=' + E(bcc) : '') + '&body=' + E(m); };
     link(); ta.oninput = () => { drafts[l.id] = ta.value; mem.set('ely-drafts', JSON.stringify(drafts)); link(); };
     const two = touch ? [A, G] : [G, A]; two[0].classList.add('main'); A.onclick = G.onclick = () => { setTimeout(() => opened(l), 50); };
-    P.push(el('p', { textContent: did ? `Yours until ${clock(s.at + HOLD)}. Send it, then come back and mark it as sent.` : `Yours until ${clock(s.at + HOLD)}. Open the email first. Then you can mark it as sent.` }), el('div', { className: 'row' }, ...two, el('button', { textContent: 'Mark as sent', className: did ? 'on' : '', disabled: busy || !did, onclick: () => mark(l, 'sent') })),
-      pic('first.jpg', 'elysoir-still.jpg', 'An Elysoir still: a tired man asleep at his desk at 4 am', 'Add this picture. The email mentions it.'), f('To', l.e, 'Email address'), ...(bcc ? [f('Bcc, so Rem has a copy', bcc, 'Bcc address')] : []), f('Subject', l.s, 'Subject'),
-      el('div', {}, el('label', { htmlFor: 'msg', textContent: 'Message. You can edit it, and the team sees what you sent.' }), ta), el('div', { className: 'row' }, el('button', { textContent: 'Copy message', onclick: () => { copy(ta.value, 'Message'); opened(l); } }), B('', 'Give it back'), ads(l)));
+    P.push(num(1, 'Open the email', el('div', { className: 'row' }, ...two)),
+      num(2, 'Add this picture and send it', pic('first.jpg', 'elysoir-still.jpg', 'An Elysoir still: a tired man asleep at his desk at 4 am', 'The email mentions it.')),
+      num(3, 'Come back and tap this', el('button', { textContent: 'Mark as sent', className: 'big' + (did ? ' on' : ''), disabled: busy || !did, onclick: () => mark(l, 'sent') }), el('p', { className: 'dim', textContent: did ? `This company is yours until ${clock(s.at + HOLD)}.` : 'It unlocks after you open the email.' })),
+      fold('msg', 'Read or change the email', f('To', l.e, 'Email address'), ...(bcc ? [f('Bcc, so Rem has a copy', bcc, 'Bcc address')] : []), f('Subject', l.s, 'Subject'),
+        el('div', {}, el('label', { htmlFor: 'msg', textContent: 'Message' }), ta), el('button', { textContent: 'Copy message', onclick: () => { copy(ta.value, 'Message'); opened(l); } })),
+      fold('more' + l.id, 'More options', el('div', { className: 'row' }, B('', 'Give it back'), ads(l))));
   } else if (!s.st) {
-    P.push(el('button', { className: 'main big', textContent: 'Take this lead', disabled: busy, onclick: () => run(() => change(l, 'doing')) }), ads(l), f('To', l.e, 'Email address'), f('Subject', l.s, 'Subject'), el('div', { className: 'msg', textContent: l.m1 }));
+    P.push(el('button', { className: 'main big', textContent: 'Take this lead', disabled: busy, onclick: () => run(() => change(l, 'doing')) }), fold('msg', 'Read the email', f('To', l.e, 'Email address'), f('Subject', l.s, 'Subject'), el('div', { className: 'msg', textContent: l.m1 })), fold('more' + l.id, 'More options', ads(l)));
   } else if (s.st === 'doing') {
     P.push(el('p', { className: 'say', textContent: `${s.by} is writing to them now, since ${clock(s.at)}. Pick another one.` }), el('button', { className: 'main big', textContent: 'Get my next lead', disabled: busy, onclick: next }));
   } else {
-    P.push(...talk(l, s, B, f));
+    P.push(...talk(l, s, B));
   }
-  const h = (s.h || []).filter(x => !x.fix);
-  if (h.length && !live(s)) P.push(el('div', {}, el('span', { className: 'lab', textContent: 'History' }), ...h.slice(-6).reverse().map(x => el('div', { textContent: `${x.by} ${VERB[x.st].replace(' from', '')}, ${when(x.at)}` }))));
-  box.replaceChildren(el('div', { className: 'top' }, el('h2', { textContent: l.c }), el('p', { textContent: [l.t, l.co, size(l.z)].filter(Boolean).join(' · ') })), el('div', { className: 'in' }, ...P));
+  box.replaceChildren(el('div', { className: 'top' }, el('h2', { textContent: l.c }), el('p', { textContent: [l.t, l.co, size(l.z)].filter(Boolean).join(' · ') }), live(s) ? el('div', { className: 'adr' }, el('span', { textContent: l.e }), el('button', { textContent: 'Copy', ariaLabel: 'Copy email address', onclick: () => copy(l.e, 'Email address') })) : ''), el('div', { className: 'in' }, ...P));
   if (typing && $(typing[0])) { const t = $(typing[0]); t.focus({ preventScroll: true }); t.setSelectionRange(typing[1], typing[2]); t.scrollTop = typing[3]; }
 }
 // Ready answers. Everyone can change them before sending.
@@ -165,71 +169,111 @@ const saveDraft = (k, v) => { v ? drafts[k] = v : delete drafts[k]; mem.set('ely
 // Adds one step to the conversation: e is what goes in the history.
 const step = (l, st, e, msg, clear) => run(async () => {
   const old = state.get(l.id) || {}, rec = await change(l, st, { seen: old.at || 0, e });
-  (clear || []).forEach(k => saveDraft(l.id + k, '')); keys.card = '';
+  (clear || []).forEach(k => saveDraft(l.id + k, '')); panel[l.id] = 'help'; keys.card = '';
   toast(msg, () => run(async () => { await change(l, old.st, { seen: rec.at, undo: old }); if (e.r) saveDraft(l.id + ':r', e.r); keys.card = ''; }));
 });
-// The whole conversation with one company, and the next thing to do.
-function talk(l, s, B, f) {
-  const P = [], ta = (id, k, v, ph) => el('textarea', { id, className: 'short', value: drafts[l.id + k] ?? v, placeholder: ph || '', maxLength: 3000, oninput: e => saveDraft(l.id + k, e.target.value) });
-  const bub = (who, t, txt, me) => el('div', { className: 'bub' + (me ? ' us' : '') }, el('small', { textContent: who + (t ? ', ' + when(t) : '') }), txt), H = real(s);
+// The conversation with one company, then only the next thing to do.
+function talk(l, s, B) {
+  const ta = (id, k, v, ph) => el('textarea', { id, className: 'short', value: drafts[l.id + k] ?? v, placeholder: ph || '', maxLength: 3000, oninput: e => saveDraft(l.id + k, e.target.value) });
+  const H = real(s), last = H[H.length - 1], mode = panel[l.id], ours = s.by === me, chat = [];
+  const bub = (who, t, txt, us, i) => {
+    const long = us && txt.length > 170, key = l.id + 'b' + i, b = el('div', { className: 'bub' + (us ? ' us' : '') }, el('small', { textContent: who + (t ? ', ' + when(t) : '') }));
+    if (!long) b.append(txt);
+    else { const open = folds.has(key); b.append(open ? txt : txt.replace(/\s+/g, ' ').slice(0, 90).trim() + '...', el('button', { className: 'more', textContent: open ? 'Show less' : 'Read it all', onclick: () => { open ? folds.delete(key) : folds.add(key); keys.card = ''; draw(); } })); }
+    return b;
+  };
+  const say = (who, t, txt, us) => chat.push(bub(who, t, txt, us, chat.length));
+  say(s.by + ' sent', s.sa, s.m || l.m1, 1);
+  for (const x of H) if (x.f) say(x.by + ' followed up', x.at, follow(l), 1); else if (x.auto) say('Automatic reply', x.at, 'Not from a person.'); else if (x.r) say(l.c, x.at, x.r); else if (x.a) say(x.by + ' answered', x.at, x.a, 1); else if (x.st === 'replied') say(l.c, x.at, 'They replied. The text is not here yet.'); else if (x.st === 'no') say(l.c, x.at, 'They said no.');
+  const todo = due(s) ? 'follow' : waits(s) ? 'answer' : '', open = s.st === 'sent' || s.st === 'replied', noText = todo === 'answer' && !last?.r;
   const find = touch ? '' : el('a', { className: 'btn', target: '_blank', rel: 'noopener', textContent: 'Find it in Gmail', href: 'https://mail.google.com/mail/#search/' + encodeURIComponent(l.e) });
-  const where = who => `Open the Gmail you used, search for ${l.e}, open your email and tap Reply. ${who}`;
-  const todo = due(s) ? 'follow' : waits(s) ? 'answer' : '';
-  P.push(el('p', { className: 'say' + (todo ? ' hot' : ''), textContent: todo === 'follow' ? `No answer since ${when(s.sa)}. Time for one short follow-up${s.by === me ? '' : ', by ' + s.by}.` : todo ? `They wrote back. ${s.by === me ? 'Answer them today.' : s.by + ' should answer them today.'}` : s.st === 'no' ? 'They said no, so nobody should email them again.' : s.st === 'bounced' ? 'This address did not work.' : s.st === 'replied' ? 'You answered. Now wait for them.'.replace('You', s.by === me ? 'You' : s.by) : H.some(x => x.f) ? 'The follow-up is sent. Now just wait.' : s.sa ? `Sent. If nobody answers, a follow-up is due on ${new Date(s.sa + WAIT * 864e5).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' })}.` : 'Sent before this page.' }));
-  const chat = [bub(s.by + ' sent', s.sa, s.m || l.m1, 1)]; if (H.some(x => x.r || x.a || x.f) || s.st === 'replied') { chat[0].classList.add('long'); chat[0].tabIndex = 0; }
-  for (const x of H) if (x.f) chat.push(bub(x.by + ' followed up', x.at, follow(l), 1)); else if (x.auto) chat.push(bub('Automatic reply', x.at, x.r || 'Only an automatic message. No person has answered yet.')); else if (x.r) chat.push(bub(l.c, x.at, x.r)); else if (x.a) chat.push(bub(x.by + ' answered', x.at, x.a, 1)); else if (x.st === 'replied') chat.push(bub(l.c, x.at, 'They replied. Nobody pasted the text yet.')); else if (x.st === 'no') chat.push(bub(l.c, x.at, 'They said no.'));
-  P.push(el('div', { className: 'chat' }, el('span', { className: 'lab', textContent: 'Conversation' }), ...chat));
-  if (todo === 'follow') P.push(el('div', {}, el('span', { className: 'lab', textContent: 'Follow-up to send' }), el('div', { className: 'msg', textContent: follow(l) })), el('p', { textContent: where('Then paste this.') }), el('div', { className: 'row' }, el('button', { className: 'main', textContent: 'Copy follow-up', onclick: () => copy(follow(l), 'Follow-up') }), find, el('button', { textContent: 'I sent the follow-up', disabled: busy, onclick: () => step(l, 'sent', { f: 1 }, `Follow-up to ${l.c} saved`) })));
-  if (s.st === 'replied') {
-    const last = [...H].reverse().find(x => x.r), k = drafts[l.id + ':k'] || guess(last?.r), box = ta('ans', ':a', ANS[k][1](l));
-    if (todo) P.push(el('div', { className: 'chips' }, el('span', { className: 'lab', style: 'flex-basis:100%', textContent: 'What did they say? Pick the closest answer, then change it if you like.' }), ...Object.entries(ANS).map(([n, [t]]) => el('button', { textContent: t, className: n === k ? 'on' : '', onclick: () => { saveDraft(l.id + ':a', ''); saveDraft(l.id + ':k', n); keys.card = ''; draw(); } }))),
-      el('div', {}, el('label', { htmlFor: 'ans', textContent: 'Your answer' }), box), el('p', { textContent: where('Then paste this answer.') }),
-      el('div', { className: 'row' }, el('button', { className: 'main', textContent: 'Copy answer', onclick: () => copy(box.value, 'Answer') }), find, el('button', { textContent: 'I sent this answer', disabled: busy, onclick: () => box.value.trim() && step(l, 'replied', { a: box.value.trim().slice(0, 3000) }, 'Answer saved', [':a', ':k']) })),
-      ...(k === 'yes' || k === 'show' ? [pic('process.jpg', 'elysoir-process.jpg', 'Four stages of an Elysoir scene, from sketch to finished frame', 'Add this one: how we make it.'), pic('finished.jpg', 'elysoir-finished.jpg', 'A finished Elysoir frame', 'And this one: a finished frame.')] : []));
-  }
-  if (s.st === 'sent' || s.st === 'replied') {
+  const box = (title, ...kids) => el('section', { className: 'now' }, el('h3', { textContent: title }), ...kids);
+  const paste = () => el('p', { className: 'dim', textContent: 'In Gmail, open the email you sent them, tap Reply and paste.' });
+  const wrote = t => el('button', { className: 'main big', textContent: t, onclick: () => { go2(l, 'paste'); $('rep')?.focus(); } });
+  let N = '';
+  if (!open) N = box(s.st === 'no' ? 'They said no' : 'The address did not work', el('p', { textContent: 'Finished. Nobody should email them again.' }));
+  else if (!ours && !mode) N = box(todo ? `${s.by} needs to ${todo === 'follow' ? 'follow up' : 'answer'}` : `${s.by} is waiting for them`, el('button', { textContent: 'Help with this one', onclick: () => go2(l, 'help') }));
+  else if (mode === 'paste' || (noText && mode !== 'answer')) {
     const rep = ta('rep', ':r', '', 'Copy their email from Gmail and paste it here');
-    P.push(el('div', {}, el('label', { htmlFor: 'rep', textContent: s.st === 'sent' ? 'Did they write back?' : 'Did they write again?' }), rep), el('div', { className: 'row' },
-      el('button', { className: s.st === 'sent' && !todo ? 'main' : '', textContent: 'Save their reply', disabled: busy, onclick: () => { if (!rep.value.trim()) { rep.focus(); return toast('Paste their reply first'); } step(l, 'replied', { r: rep.value.trim().slice(0, 3000) }, 'Reply saved. Your answer is ready.', [':r', ':a', ':k']); } }),
-      el('button', { textContent: 'It was automatic', disabled: busy, onclick: () => step(l, 'sent', { auto: 1 }, 'Noted. Still waiting for a person.', [':r', ':a', ':k']) })), el('p', { textContent: '"We got your message" or a ticket number is automatic. It doesn\'t count as a reply.' }));
+    N = box('Paste their reply', rep, el('div', { className: 'row' },
+      el('button', { className: 'main', textContent: 'Save their reply', disabled: busy, onclick: () => { if (!rep.value.trim()) { rep.focus(); return toast('Paste their reply first'); } step(l, 'replied', { r: rep.value.trim().slice(0, 3000) }, 'Reply saved', [':r', ':a', ':k']); } }),
+      el('button', { textContent: 'It was automatic', disabled: busy, onclick: () => step(l, 'sent', { auto: 1 }, 'Still waiting for a person', [':r', ':a', ':k']) })),
+      el('p', { className: 'dim', textContent: 'Automatic means a robot sent it, like "We got your message".' }), mode === 'paste' ? el('button', { className: 'link', textContent: 'Cancel', onclick: () => go2(l, noText ? '' : 'help') }) : '');
+  } else if (todo === 'follow') N = box('Send one short follow-up', el('div', { className: 'msg', textContent: follow(l) }), paste(), el('div', { className: 'row' }, el('button', { className: 'main', textContent: 'Copy follow-up', onclick: () => copy(follow(l), 'Follow-up') }), find, el('button', { textContent: 'I sent the follow-up', disabled: busy, onclick: () => step(l, 'sent', { f: 1 }, 'Follow-up saved') })), el('button', { className: 'link', textContent: 'They already replied', onclick: () => go2(l, 'paste') }));
+  else if (todo) {
+    const k = drafts[l.id + ':k'] || guess(last?.r), ans = ta('ans', ':a', ANS[k][1](l));
+    const pick = el('select', { id: 'pick', onchange: e => { saveDraft(l.id + ':a', ''); saveDraft(l.id + ':k', e.target.value); keys.card = ''; draw(); } }, ...Object.entries(ANS).map(([n, [t]]) => el('option', { value: n, textContent: t, selected: n === k })));
+    N = box('Answer them', el('div', {}, el('label', { htmlFor: 'pick', textContent: 'What did they say?' }), pick), el('div', {}, el('label', { htmlFor: 'ans', textContent: 'Your answer. You can change it.' }), ans),
+      k === 'yes' || k === 'show' ? fold('pics', 'Add these 2 pictures', pic('process.jpg', 'elysoir-process.jpg', 'Stages of an Elysoir scene, from sketch to finished frame', 'How we make it.'), pic('finished.jpg', 'elysoir-finished.jpg', 'A finished Elysoir frame', 'A finished frame.')) : '',
+      paste(), el('div', { className: 'row' }, el('button', { className: 'main', textContent: 'Copy answer', onclick: () => copy(ans.value, 'Answer') }), find, el('button', { textContent: 'I sent this answer', disabled: busy, onclick: () => ans.value.trim() && step(l, 'replied', { a: ans.value.trim().slice(0, 3000) }, 'Answer saved', [':a', ':k']) })));
+  } else {
+    const d = s.sa && fDate(s.sa + WAIT * 864e5);
+    N = box('Waiting for them', el('p', { textContent: s.st === 'replied' ? 'You answered. Nothing to do until they write again.' : H.some(x => x.f) ? 'The follow-up is sent. Nothing more to do.' : d ? `Nothing to do now. If they stay quiet, follow up on ${d}.` : 'Nothing to do now.' }), wrote(s.st === 'replied' ? 'They wrote again' : 'They replied'));
   }
-  P.push(f('To', l.e, 'Email address'), el('div', { className: 'row' }, ...(group(s) === 'closed' ? [B(H.some(x => x.st === 'replied') ? 'replied' : 'sent', 'That was a mistake')] : [B('no', 'They said no'), ...(s.st === 'sent' ? [B('bounced', 'It bounced'), B('', 'Not sent after all')] : [])]), ads(l)));
-  return P;
+  const rest = !open ? [B(H.some(x => x.st === 'replied') ? 'replied' : 'sent', 'That was a mistake')] : [B('no', 'They said no'), ...(s.st === 'sent' ? [B('bounced', 'It bounced'), B('', 'Not sent after all')] : todo && !noText ? [el('button', { textContent: 'They wrote again', onclick: () => go2(l, 'paste') })] : noText && mode !== 'answer' ? [el('button', { textContent: 'Answer without pasting', onclick: () => go2(l, 'answer') })] : [])];
+  return [el('div', { className: 'chat' }, ...chat), N, fold('more' + l.id, 'More options', el('div', { className: 'row' }, ...rest, ads(l)))];
 }
-function rowOf(l, right) { const s = S(l), b = el('button', { className: s.st || '', onclick: () => { show(l); draw(); } }, el('span', {}, l.c, el('small', { textContent: [l.t, size(l.z)].filter(Boolean).join(' · ') })), el('i', { textContent: right })); return b; }
+const tell = s => due(s) ? 'Follow up' : waits(s) ? 'Answer them' : { sent: 'Waiting', replied: 'Answered', no: 'Said no', bounced: 'Bounced' }[s.st] || (s.st === 'doing' ? s.by + ' is writing' : '');
+function rowOf(l) {
+  const s = S(l), a = live(s);
+  return el('button', { className: due(s) || waits(s) ? 'hot' : s.st || '', onclick: () => { show(l); draw(); } }, el('span', {}, l.c, el('small', { textContent: a ? s.by + (sentAt(s) ? ', ' + when(sentAt(s)) : '') : [l.t, size(l.z)].filter(Boolean).join(' · ') })), el('i', { textContent: tell(s) }));
+}
+let view, homeY = 0, swap = false, popped = false, many = false, feedAll = false;
+try { history.scrollRestoration = 'manual'; } catch {}
 function draw() {
   if (!got.book || !got.state || !got.meta) return;
-  $('gate').hidden = true; $('nav').hidden = $('goal').hidden = false; $('meB').textContent = me; $('meB').setAttribute('aria-label', 'You are ' + me + '. Switch person');
-  $('tLeads').className = tab === 'leads' ? 'on' : ''; $('tTeam').className = tab === 'team' ? 'on' : ''; $('desk').hidden = tab !== 'leads'; $('team').hidden = tab !== 'team';
+  if (sel && !book.has(sel)) sel = null;
+  const v = tab === 'team' ? 'team' : sel || 'home', turned = v !== view;
+  if (turned) {
+    if (view === 'home' && !swap) homeY = scrollY;
+    if (!popped) { const n = history.state?.n || 0; view && !swap ? history.pushState({ v, n: n + 1 }, '') : history.replaceState({ v, n: view ? n : 0 }, ''); }
+    if (view && !swap) $('toast').hidden = true;
+    view = v; swap = false;
+  }
+  $('gate').hidden = true; $('nav').hidden = $('goal').hidden = false; $('home').hidden = !!sel; $('lead').hidden = $('back').hidden = !sel; $('meB').textContent = me; $('meB').setAttribute('aria-label', 'You are ' + me + '. Switch person');
+  $('tTeam').className = tab === 'team' ? 'on' : ''; $('desk').hidden = tab !== 'leads'; $('team').hidden = tab !== 'team';
   const A = all(), sum = names.reduce((n, p) => n + mine(p).today, 0);
-  const GOAL = EACH * Math.max(1, names.length); $('goalT').replaceChildren(el('b', { textContent: sum + ' of ' + GOAL }), ' sent today by the team, ', el('b', { textContent: mine(me).today }), ' by you'); $('goalB').style.width = Math.min(100, sum / GOAL * 100) + '%';
-  $('next').disabled = busy;
+  const GOAL = EACH * Math.max(1, names.length), my = mine(me).today; $('goalT').replaceChildren(el('span', {}, 'You sent ', el('b', { textContent: my + ' of ' + EACH }), ' today'), el('span', { textContent: `Team ${sum} of ${GOAL}` })); $('goalB').style.width = Math.min(100, my / EACH * 100) + '%';
+  const held = mineNow(); $('next').disabled = busy; $('next').textContent = held ? 'Continue with ' + held.c : 'Get my next lead';
   const jobs = A.filter(l => { const s = S(l); return s.by === me && (due(s) || waits(s)); }).length; $('jobs').hidden = !jobs; $('jobs').textContent = jobs === 1 ? '1 company needs you today' : jobs + ' companies need you today';
-  const q = $('q').value.trim().toLowerCase(), inF = (l, k) => { const s = S(l); return k === 'mine' ? live(s) && s.by === (person || me) : k === 'todo' ? (due(s) || waits(s)) && s.by === (person || me) : group(s) === k; };
-  const hit = A.filter(l => q ? [l.c, l.t, l.co, l.e, S(l).by].join(' ').toLowerCase().includes(q) : inF(l, fil));
-  if (fil !== 'free' && !q) hit.sort((a, b) => sentAt(S(b)) - sentAt(S(a)));
-  $('chips').replaceChildren(...Object.entries(FIL).map(([k, t]) => el('button', { textContent: (k === 'mine' && person && person !== me ? 'Sent by ' + person : t) + ' ' + A.filter(l => inF(l, k)).length, className: k === fil && !q ? 'on' : '', onclick: () => { fil = k; person = ''; $('q').value = ''; draw(); } })));
-  const held = mineNow();
-  card(A.find(l => l.id === sel) || held);
-  const lk = JSON.stringify([sel, q, fil, person, day(), hit.slice(0, 200).map(l => { const s = S(l); return [l.id, s.st, s.by, s.at]; })]), top = $('list').scrollTop;
-  if (keys.list !== lk) keys.list = lk, $('list').replaceChildren(...(hit.length ? hit.slice(0, 200).map(l => { const s = S(l), b = rowOf(l, !s.st ? '' : s.st === 'doing' ? s.by + ' is writing' : s.by + (due(s) ? ', follow up' : waits(s) ? ', answer them' : s.st === 'replied' ? ', answered' : s.st === 'no' ? ', said no' : s.st === 'bounced' ? ', bounced' : sentAt(s) ? ', ' + when(sentAt(s)) : '')); if (due(s) || waits(s)) b.classList.add('hot'); b.setAttribute('aria-current', l.id === sel); return el('li', {}, b); }) : [el('li', { className: 'empty', textContent: q ? 'Nothing matches that.' : 'None in this group.' })])), $('list').scrollTop = top;
+  const q = $('q').value.trim().toLowerCase(), who = person || me, inF = (l, k) => { const s = S(l); return k === 'free' ? group(s) === k : live(s) && (k === 'every' || s.by === who); };
+  const hit = A.filter(l => q ? [l.c, l.t, l.co, l.e, S(l).by].join(' ').toLowerCase().includes(q) : inF(l, fil)), hot = l => { const s = S(l); return due(s) || waits(s) ? 1 : 0; };
+  if (fil !== 'free' && !q) { const K = new Map(hit.map(l => [l, hot(l) * 1e14 + sentAt(S(l))])); hit.sort((a, b) => K.get(b) - K.get(a)); }
+  const ck = JSON.stringify([fil, q, who, me, ...Object.keys(FIL).map(k => A.filter(l => inF(l, k)).length)]);
+  if (keys.chips !== ck) keys.chips = ck, $('chips').replaceChildren(...Object.entries(FIL).map(([k, t]) => el('button', { className: k === fil && !q ? 'on' : '', ariaPressed: String(k === fil && !q), onclick: () => { if (k !== fil || k !== 'mine') person = ''; fil = k; many = false; $('q').value = ''; draw(); } }, k === 'mine' && who !== me ? who + "'s emails" : t, el('small', { textContent: A.filter(l => inF(l, k)).length }))));
+  if (sel) card(book.get(sel)); else keys.card = '';
+  const cap = many ? 400 : 15, lk = JSON.stringify([q, fil, who, day(), many, hit.length, hit.slice(0, cap).map(l => { const s = S(l); return [l.id, s.st, s.by, s.at, hot(l)]; })]);
+  if (keys.list !== lk) keys.list = lk, $('list').replaceChildren(...(hit.length ? hit.slice(0, cap).map(l => el('li', {}, rowOf(l))) : [el('li', { className: 'empty', textContent: q ? 'Nothing matches that.' : fil === 'free' ? 'All sent for now. New companies arrive tomorrow.' : 'No emails sent yet.' })]));
+  $('all').hidden = hit.length <= cap; $('all').textContent = `Show all ${hit.length}`;
   if (tab === 'team') team(A);
   document.querySelectorAll('.boss').forEach(e => e.hidden = me !== BOSS);
+  if (turned) scrollTo(0, v === 'home' ? homeY : 0);
 }
 function team(A) {
-  const days = [...Array(7)].map((_, i) => now() - (6 - i) * 864e5);
-  $('ppl').replaceChildren(...names.map(p => {
-    const r = mine(p), w = A.find(l => { const s = S(l); return s.st === 'doing' && s.by === p; });
-    return el('div', { className: 'per' }, el('div', { className: 'hd' }, el('div', {}, el('h3', { textContent: p }), el('p', { textContent: w ? 'Writing to ' + w.c + ' now' : r.last ? 'Last sent ' + when(r.last) : 'Nothing sent yet' })), el('div', { className: 'n', textContent: r.today, title: 'Sent today' })),
-      el('div', { className: 'wk' }, ...days.map((d, i) => el('span', { className: i === 6 ? 't' : '' }, i === 6 ? 'Today' : new Date(d).toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'Asia/Kolkata' }), el('b', { textContent: r.week[day(d)] || 0 })))),
-      el('p', {}, el('b', { textContent: r.replies + (r.replies === 1 ? ' reply' : ' replies') }), ` from ${r.total} sent`), r.auto ? el('p', { className: 'warn', textContent: `${r.auto} came back within 30 minutes, so probably automatic. Not counted.` }) : '', r.quick ? el('p', { className: 'warn', textContent: `${r.quick} marked as sent within 15 seconds of opening. Worth a look in the proof inbox.` }) : '', me === BOSS && p !== BOSS ? el('button', { textContent: 'Reset ' + p + "'s PIN", disabled: busy, onclick: () => run(async () => { await late(root.collection('pins').doc(p).delete()); toast(p + ' can choose a new PIN now'); }) }) : '', el('button', { textContent: 'See what ' + p + ' sent', onclick: () => { person = p; fil = 'mine'; $('q').value = ''; sel = null; go('leads'); if (innerWidth < 821) $('chips').scrollIntoView(); } }));
+  const days = [...Array(7)].map((_, i) => now() - (6 - i) * 864e5), R = names.map(p => [p, mine(p)]);
+  $('ppl').replaceChildren(...R.map(([p, r]) => {
+    const w = A.find(l => { const s = S(l); return s.st === 'doing' && s.by === p; });
+    return el('li', {}, el('button', { ariaLabel: 'See what ' + p + ' sent', onclick: () => { person = p; fil = 'mine'; many = false; $('q').value = ''; sel = null; homeY = 0; go('leads'); } },
+      el('span', {}, p, el('small', { textContent: w ? 'Writing to ' + w.c + ' now' : r.last ? 'Last sent ' + when(r.last) : 'Nothing sent yet' }), el('small', { textContent: `${r.total} sent in all, ${r.replies} ${r.replies === 1 ? 'reply' : 'replies'}` })), el('i', { className: 'n' }, r.today, el('small', { textContent: 'today' }))));
   }));
-  const F = A.flatMap(l => (S(l).h || []).filter((x, i, h) => !x.fix && x.st !== 'doing' && !h[i + 1]?.fix).map(x => ({ ...x, l }))).sort((a, b) => b.at - a.at).slice(0, 40);
-  $('feed').replaceChildren(...(F.length ? F.map(x => el('li', {}, el('button', { onclick: () => { show(x.l); draw(); } }, el('span', {}, x.f ? `${x.by} followed up with ${x.l.c}` : x.a ? `${x.by} answered ${x.l.c}` : x.auto ? `${x.l.c} sent an automatic reply` : `${x.by} ${VERB[x.st]} ${x.l.c}`), el('i', { textContent: when(x.at) })))) : [el('li', { className: 'empty', textContent: 'Nothing yet. The first email sent shows up here.' })]));
+  $('week').replaceChildren(fold('week', 'Last 7 days', ...R.map(([p, r]) => el('div', {}, el('span', { className: 'lab', textContent: p }), el('div', { className: 'wk' }, ...days.map((d, i) => el('span', { className: i === 6 ? 't' : '' }, i === 6 ? 'Today' : fWeek(d), el('b', { textContent: r.week[day(d)] || 0 })))),
+    r.auto ? el('p', { className: 'dim', textContent: `${r.auto} replies came within 30 minutes, so probably automatic. Not counted.` }) : '', r.quick ? el('p', { className: 'dim', textContent: `${r.quick} marked as sent within 15 seconds of opening.` }) : ''))));
+  const pk = names + '|' + busy; if (keys.pins !== pk) keys.pins = pk, $('pins').replaceChildren(...names.filter(p => p !== BOSS).map(p => el('button', { textContent: 'Reset ' + p + "'s PIN", disabled: busy, onclick: () => run(async () => { await late(root.collection('pins').doc(p).delete()); toast(p + ' can choose a new PIN now'); }) })));
+  const F = A.flatMap(l => (S(l).h || []).filter((x, i, h) => !x.fix && x.st !== 'doing' && !h[i + 1]?.fix).map(x => ({ ...x, l }))).sort((a, b) => b.at - a.at).slice(0, feedAll ? 60 : 8); $('feedB').hidden = feedAll || F.length < 8;
+  // Who, what, when, and the first words of the text.
+  const did = x => x.f ? `${x.by} followed up with ${x.l.c}` : x.a ? `${x.by} answered ${x.l.c}` : x.auto ? `${x.l.c} sent an automatic reply` : x.r ? `${x.l.c} replied to ${S(x.l).by}` : x.st === 'sent' ? `${x.by} emailed ${x.l.c}` : `${x.by} ${VERB[x.st]} ${x.l.c}`;
+  const words = x => (x.f ? follow(x.l) : x.a || x.r || (x.st === 'sent' && !x.auto ? S(x.l).m || x.l.m1 : '')).replace(/^(hi|hello)[^\n]*,\s*\n/i, '').replace(/\s+/g, ' ').trim().slice(0, 90);
+  $('feed').replaceChildren(...(F.length ? F.map(x => el('li', {}, el('button', { onclick: () => { show(x.l); draw(); } }, el('span', {}, did(x), words(x) ? el('small', { className: 'one', textContent: words(x) }) : ''), el('i', { textContent: when(x.at) })))) : [el('li', { className: 'empty', textContent: 'Nothing yet. The first email sent shows up here.' })]));
   $('dBtn').disabled = busy;
 }
 function go(t) { tab = t; draw(); scrollTo(0, 0); }
-$('tLeads').onclick = () => go('leads'); $('tTeam').onclick = () => go('team'); $('next').onclick = next; $('jobs').onclick = () => { fil = 'todo'; person = ''; $('q').value = ''; const l = all().filter(l => S(l).by === me).find(l => waits(S(l))) || all().find(l => S(l).by === me && due(S(l))); if (l) show(l); draw(); }; $('q').oninput = draw;
+// The name at the top always leads to a clean home page. Back, and the phone's own back swipe, go one step back.
+$('tLeads').onclick = () => { fil = 'free'; person = ''; many = false; $('q').value = ''; sel = null; homeY = 0; go('leads'); };
+$('back').onclick = $('back2').onclick = () => { if (history.state?.n > 0) history.back(); else { sel = null; go('leads'); } };
+addEventListener('popstate', e => { if (!me || !$('gate').hidden || !e.state) return; const v = e.state.v; tab = v === 'team' ? 'team' : 'leads'; sel = v === 'team' || v === 'home' ? null : v; popped = true; try { draw(); } finally { popped = false; } });
+$('tTeam').onclick = () => { sel = null; go('team'); }; $('next').onclick = () => { const m = mineNow(); if (m) { show(m); draw(); } else next(); };
+$('jobs').onclick = () => { const a = all().filter(l => S(l).by === me), l = a.find(l => waits(S(l))) || a.find(l => due(S(l))); if (l) show(l); draw(); };
+$('q').oninput = () => { many = false; draw(); }; $('all').onclick = () => { many = true; draw(); }; $('feedB').onclick = () => { feedAll = true; draw(); };
 $('meB').onclick = () => { asking = ''; who(); };
 $('done').onsubmit = e => {
   e.preventDefault(); const a = +$('dA').value, b = +$('dB').value, r = [...book.values()].filter(l => l.x && l.x >= Math.min(a, b) && l.x <= Math.max(a, b) && !S(l).st);
@@ -276,13 +320,19 @@ function open(n) {
   const from = day(now() - KEEP * 864e5); // older days drop off, which keeps the free database free
   const since = Math.max(recall(from), Date.parse(from)); // changes are always stamped with the time, within 5 minutes
   const ID = firebase.firestore.FieldPath.documentId();
+  // History is read once. After that only new changes are watched, so a phone never has to keep the whole history live.
+  let live1 = null, ended = false;
+  const follow1 = () => { ended = true; live1?.(); };
+  const watch = t => { if (!ended) live1 = root.collection('state').where('at', '>=', t).onSnapshot(s => { if (s.metadata.fromCache) { if (s.empty) return; } else got.state = 1; for (const c of s.docChanges()) { if (c.type === 'removed') continue; const v = c.doc.data(); if (v.d >= from) state.set(c.doc.id, v); } remember(); draw(); }, bad); };
+  if (now() - since < 6 * 36e5) watch(since);
+  else (function first() { steady(() => root.collection('state').where('at', '>=', since).get({ source: 'server' })).then(s => { if (ended) return; let last = since; s.forEach(d => { const v = d.data(); if (v.d >= from) state.set(d.id, v); last = Math.max(last, v.at || 0); }); got.state = 1; remember(); draw(); watch(Math.min(last, now()) - 15 * 60e3); }).catch(e => { if (ended) return; if (['permission-denied', 'resource-exhausted'].includes(e?.code)) bad(e); else setTimeout(() => ended || first(), 3000); }); })();
   subs = [() => clearTimeout(slow),
     root.collection('book').where(ID, '>=', from).onSnapshot(s => {
       if (s.metadata.fromCache && s.empty) return; const seen = new Set(); book.clear();
       s.docs.sort((a, b) => a.id < b.id ? -1 : 1).forEach(d => (d.data().leads || []).forEach((l, k) => { const e = l.e.toLowerCase(); if (!seen.has(e)) { seen.add(e); book.set(l.id, { ...l, day: d.id, k }); } }));
       got.book = 1; draw();
     }, bad),
-    root.collection('state').where('at', '>=', since).onSnapshot(s => { if (s.metadata.fromCache) { if (s.empty) return; } else got.state = 1; s.forEach(d => { if (d.data().d >= from) state.set(d.id, d.data()); }); remember(); draw(); }, bad),
+    follow1,
     root.collection('meta').doc('inbox').onSnapshot(s => { bcc = s.data()?.bcc || ''; if (document.activeElement !== $('bcc')) $('bcc').value = bcc; draw(); }, () => {})];
 }
 
