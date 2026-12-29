@@ -19,7 +19,7 @@ let db, root, uid, me = null, names = [], bcc = '', off = 0, subs = [], keys = {
 try { drafts = JSON.parse(mem.get('ely-drafts') || '{}'); } catch {}
 
 const note = m => { $('note').hidden = !m; $('noteT').textContent = m || ''; };
-const gate = (t, p) => { $('gate').hidden = false; $('desk').hidden = $('team').hidden = $('nav').hidden = $('goal').hidden = true; $('gT').textContent = t; $('gP').textContent = p; $('names').hidden = true; };
+const gate = (t, p) => { $('gate').hidden = false; $('desk').hidden = $('team').hidden = $('help').hidden = $('nav').hidden = $('goal').hidden = true; $('gT').textContent = t; $('gP').textContent = p; $('names').hidden = true; };
 function toast(m, undo) { clearTimeout(tt); $('toast').hidden = false; $('toast').firstChild.textContent = m; const b = $('toast').lastChild; b.hidden = !undo; b.onclick = () => { $('toast').hidden = true; undo(); }; tt = setTimeout(() => $('toast').hidden = true, 6000); }
 async function copy(t, m) { try { await navigator.clipboard.writeText(t); toast(m + ' copied'); } catch { toast('Copy was blocked. Press and hold the text to copy it.'); } }
 
@@ -121,7 +121,6 @@ const ads = l => el('a', { className: 'btn', target: '_blank', rel: 'noopener', 
 const folds = new Set(), panel = {};
 const fold = (key, title, ...kids) => { const d = el('details', {}, el('summary', { textContent: title }), el('div', { className: 'fold' }, ...kids)); d.open = folds.has(key); d.firstChild.onclick = () => d.open ? folds.delete(key) : folds.add(key); return d; };
 const go2 = (l, p) => { p ? panel[l.id] = p : delete panel[l.id]; $('toast').hidden = true; keys.card = ''; draw(); };
-const num = (n, t, ...kids) => el('section', { className: 'stp' }, el('h3', {}, el('b', { textContent: n }), t), ...kids);
 function card(l) {
   const box = $('lead');
   const s = S(l), k = [l.id, s.st, s.by, s.at, (s.h || []).length, busy, me, !!opens[l.id], bcc, panel[l.id], due(s)].join('|');
@@ -137,12 +136,12 @@ function card(l) {
     const link = () => { const E = encodeURIComponent, m = ta.value; A.href = 'mailto:' + l.e + '?subject=' + E(l.s) + (bcc ? '&bcc=' + E(bcc) : '') + '&body=' + E(m.replace(/\n/g, '\r\n')); G.href = 'https://mail.google.com/mail/?view=cm&fs=1&to=' + E(l.e) + '&su=' + E(l.s) + (bcc ? '&bcc=' + E(bcc) : '') + '&body=' + E(m); };
     link(); ta.oninput = () => { drafts[l.id] = ta.value; mem.set('ely-drafts', JSON.stringify(drafts)); link(); };
     const two = touch ? [A, G] : [G, A]; two[0].classList.add('main'); A.onclick = G.onclick = () => { setTimeout(() => opened(l), 50); };
-    P.push(num(1, 'Open the email', el('div', { className: 'row' }, ...two)),
-      num(2, 'Add this picture and send it', pic('first.jpg', 'elysoir-still.jpg', 'An Elysoir still: a tired man asleep at his desk at 4 am', 'The email mentions it.')),
-      num(3, 'Come back and tap this', el('button', { textContent: 'Mark as sent', className: 'big' + (did ? ' on' : ''), disabled: busy || !did, onclick: () => mark(l, 'sent') }), el('p', { className: 'dim', textContent: did ? `This company is yours until ${clock(s.at + HOLD)}.` : 'It unlocks after you open the email.' })),
-      fold('msg', 'Read or change the email', f('To', l.e, 'Email address'), ...(bcc ? [f('Bcc, so Rem has a copy', bcc, 'Bcc address')] : []), f('Subject', l.s, 'Subject'),
-        el('div', {}, el('label', { htmlFor: 'msg', textContent: 'Message' }), ta), el('button', { textContent: 'Copy message', onclick: () => { copy(ta.value, 'Message'); opened(l); } })),
-      fold('more' + l.id, 'More options', el('div', { className: 'row' }, B('', 'Give it back'), ads(l))));
+    const wide = folds.has('msg'), flip = () => { wide ? folds.delete('msg') : folds.add('msg'); keys.card = ''; draw(); };
+    P.push(wide ? el('div', { className: 'fold' }, el('div', {}, el('label', { htmlFor: 'msg', textContent: 'Email to ' + l.e }), ta), f('Subject', l.s, 'Subject'), ...(bcc ? [f('Bcc, so Rem has a copy', bcc, 'Bcc address')] : []), el('div', { className: 'row' }, el('button', { textContent: 'Copy message', onclick: () => { copy(ta.value, 'Message'); opened(l); } }), el('button', { textContent: 'Close the text', onclick: flip })))
+        : el('div', { className: 'pre' }, el('p', { textContent: ta.value.replace(/^(hi|hello)[^\n]*,\s*\n/i, '').replace(/\s+/g, ' ').trim() }), el('button', { className: 'more', textContent: 'Read or change the email', onclick: flip })),
+      el('div', { className: 'row' }, ...two), pic('first.jpg', 'elysoir-still.jpg', 'An Elysoir still: a tired man asleep at his desk at 4 am', 'Add this picture to the email.'),
+      el('div', {}, el('button', { textContent: 'Mark as sent', className: 'big' + (did ? ' on' : ''), disabled: busy || !did, onclick: () => mark(l, 'sent') }), el('p', { className: 'dim under', textContent: did ? `This company is yours until ${clock(s.at + HOLD)}.` : 'Unlocks after you open the email.' })),
+      el('div', {}, fold('more' + l.id, 'More options', el('div', { className: 'row' }, B('', 'Give it back'), ads(l))), el('button', { className: 'link', textContent: 'How to use', onclick: () => go('help') })));
   } else if (!s.st) {
     P.push(el('button', { className: 'main big', textContent: 'Take this lead', disabled: busy, onclick: () => run(() => change(l, 'doing')) }), fold('msg', 'Read the email', f('To', l.e, 'Email address'), f('Subject', l.s, 'Subject'), el('div', { className: 'msg', textContent: l.m1 })), fold('more' + l.id, 'More options', ads(l)));
   } else if (s.st === 'doing') {
@@ -223,7 +222,7 @@ try { history.scrollRestoration = 'manual'; } catch {}
 function draw() {
   if (!got.book || !got.state || !got.meta) return;
   if (sel && !book.has(sel)) sel = null;
-  const v = tab === 'team' ? 'team' : sel || 'home', turned = v !== view;
+  const v = tab === 'leads' ? sel || 'home' : tab, turned = v !== view;
   if (turned) {
     if (view === 'home' && !swap) homeY = scrollY;
     if (!popped) { const n = history.state?.n || 0; view && !swap ? history.pushState({ v, n: n + 1 }, '') : history.replaceState({ v, n: view ? n : 0 }, ''); }
@@ -231,10 +230,10 @@ function draw() {
     view = v; swap = false;
   }
   $('gate').hidden = true; $('nav').hidden = $('goal').hidden = false; $('home').hidden = !!sel; $('lead').hidden = $('back').hidden = !sel; $('meB').textContent = me; $('meB').setAttribute('aria-label', 'You are ' + me + '. Switch person');
-  $('tTeam').className = tab === 'team' ? 'on' : ''; $('desk').hidden = tab !== 'leads'; $('team').hidden = tab !== 'team';
+  $('tTeam').className = tab === 'team' ? 'on' : ''; $('desk').hidden = tab !== 'leads'; $('team').hidden = tab !== 'team'; $('help').hidden = tab !== 'help';
   const A = all(), sum = names.reduce((n, p) => n + mine(p).today, 0);
   const GOAL = EACH * Math.max(1, names.length), my = mine(me).today; $('goalT').replaceChildren(el('span', {}, 'You sent ', el('b', { textContent: my + ' of ' + EACH }), ' today'), el('span', { textContent: `Team ${sum} of ${GOAL}` })); $('goalB').style.width = Math.min(100, my / EACH * 100) + '%';
-  const held = mineNow(); $('next').disabled = busy; $('next').textContent = held ? 'Continue with ' + held.c : 'Get my next lead';
+  $('how').className = mine(me).total ? 'link' : ''; const held = mineNow(); $('next').disabled = busy; $('next').textContent = held ? 'Continue with ' + held.c : 'Get my next lead';
   const jobs = A.filter(l => { const s = S(l); return s.by === me && (due(s) || waits(s)); }).length; $('jobs').hidden = !jobs; $('jobs').textContent = jobs === 1 ? '1 company needs you today' : jobs + ' companies need you today';
   const q = $('q').value.trim().toLowerCase(), who = person || me, inF = (l, k) => { const s = S(l); return k === 'free' ? group(s) === k : live(s) && (k === 'every' || s.by === who); };
   const hit = A.filter(l => q ? [l.c, l.t, l.co, l.e, S(l).by].join(' ').toLowerCase().includes(q) : inF(l, fil)), hot = l => { const s = S(l); return due(s) || waits(s) ? 1 : 0; };
@@ -269,8 +268,8 @@ function team(A) {
 function go(t) { tab = t; draw(); scrollTo(0, 0); }
 // The name at the top always leads to a clean home page. Back, and the phone's own back swipe, go one step back.
 $('tLeads').onclick = () => { fil = 'free'; person = ''; many = false; $('q').value = ''; sel = null; homeY = 0; go('leads'); };
-$('back').onclick = $('back2').onclick = () => { if (history.state?.n > 0) history.back(); else { sel = null; go('leads'); } };
-addEventListener('popstate', e => { if (!me || !$('gate').hidden || !e.state) return; const v = e.state.v; tab = v === 'team' ? 'team' : 'leads'; sel = v === 'team' || v === 'home' ? null : v; popped = true; try { draw(); } finally { popped = false; } });
+$('how').onclick = () => go('help'); $('back').onclick = $('back2').onclick = $('back3').onclick = () => { if (history.state?.n > 0) history.back(); else { sel = null; go('leads'); } };
+addEventListener('popstate', e => { if (!me || !$('gate').hidden || !e.state) return; const v = e.state.v; tab = v === 'team' || v === 'help' ? v : 'leads'; sel = tab !== 'leads' || v === 'home' ? null : v; popped = true; try { draw(); } finally { popped = false; } });
 $('tTeam').onclick = () => { sel = null; go('team'); }; $('next').onclick = () => { const m = mineNow(); if (m) { show(m); draw(); } else next(); };
 $('jobs').onclick = () => { const a = all().filter(l => S(l).by === me), l = a.find(l => waits(S(l))) || a.find(l => due(S(l))); if (l) show(l); draw(); };
 $('q').oninput = () => { many = false; draw(); }; $('all').onclick = () => { many = true; draw(); }; $('feedB').onclick = () => { feedAll = true; draw(); };
