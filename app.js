@@ -1,5 +1,5 @@
 'use strict';
-const EACH = 30, HOLD = 30 * 60e3, KEEP = 21, WAIT = 4, BOSS = 'Rem', HIST = 40, QUICK = 15e3;
+const EACH = 30, HOLD = 30 * 60e3, KEEP = 60, WAIT = 4, BOSS = 'Rem', HIST = 40, QUICK = 15e3;
 const $ = i => document.getElementById(i);
 const el = (t, p = {}, ...k) => { const e = document.createElement(t); for (const a in p) a in e ? e[a] = p[a] : e.setAttribute(a, p[a]); e.append(...k); return e; };
 const mem = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
@@ -26,7 +26,9 @@ async function copy(t, m) { try { await navigator.clipboard.writeText(t); toast(
 // state: one record per lead, {st, by, at, m, d, h: [{st, by, at}]}
 const S = l => { const s = state.get(l.id) || {}; return s.st === 'doing' && now() - s.at > HOLD ? { ...s, st: '' } : s; };
 const mineNow = () => all().find(l => { const s = S(l); return s.st === 'doing' && s.by === me; });
-const all = () => [...book.values()].filter(l => l.day <= day()).sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : a.k - b.k);
+// Smaller companies first: a founder may read the email there. The famous ones wait at the end of the line.
+const big = l => l.z >= 1e6 ? 2 : l.z >= 5e5 ? 1 : 0;
+const all = () => [...book.values()].filter(l => l.day <= day()).sort((a, b) => big(a) - big(b) || (a.day < b.day ? -1 : a.day > b.day ? 1 : a.k - b.k));
 const group = s => !s.st || s.st === 'doing' ? 'free' : s.st === 'no' || s.st === 'bounced' ? 'closed' : s.st;
 const sentAt = s => s.sa || 0;
 const live = s => !!s.st && s.st !== 'doing';
