@@ -28,7 +28,9 @@ const S = l => { const s = state.get(l.id) || {}; return s.st === 'doing' && now
 const mineNow = () => all().find(l => { const s = S(l); return s.st === 'doing' && s.by === me; });
 // Smaller companies first: a founder may read the email there. The famous ones wait at the end of the line.
 const big = l => l.z >= 1e6 ? 2 : l.z >= 5e5 ? 1 : 0;
-const all = () => [...book.values()].filter(l => l.day <= day()).sort((a, b) => big(a) - big(b) || (a.day < b.day ? -1 : a.day > b.day ? 1 : a.k - b.k));
+// Leads that the robot took out of the queue are kept in the database but not shown.
+const out = l => { const s = state.get(l.id); return s?.st === 'no' && s.by === 'Robot'; };
+const all = () => [...book.values()].filter(l => l.day <= day() && !out(l)).sort((a, b) => big(a) - big(b) || (a.day < b.day ? -1 : a.day > b.day ? 1 : a.k - b.k));
 const group = s => !s.st || s.st === 'doing' ? 'free' : s.st === 'no' || s.st === 'bounced' ? 'closed' : s.st;
 const sentAt = s => s.sa || 0;
 const live = s => !!s.st && s.st !== 'doing';
