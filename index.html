@@ -40,7 +40,7 @@ textarea.short{min-height:130px;display:block}.chat{display:grid;gap:12px}.bub{w
 details{border-top:1px solid var(--line)}.in details+details{margin-top:-24px}.now details{border:0}summary{cursor:pointer;padding:13px 0;font-weight:600;color:var(--lv);min-height:48px}.fold{display:grid;gap:16px;padding:4px 0 14px}#tools .fold{gap:34px}
 .hot{border:1px solid #ffb37a}button.hot.big{color:#ffd9bd;background:none}.list .hot i{color:#ffb37a}.list button.hot{border:0;border-bottom:1px solid var(--line)}textarea::placeholder{color:#968fa8}
 @media(prefers-reduced-motion:no-preference){#home:not([hidden]),#lead:not([hidden]),#team:not([hidden]),#help:not([hidden]){animation:in .18s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
-.warn{color:#ffb37a!important}</style></head><body>
+.warn{color:#ffb37a!important}.need{display:inline-block;background:#ffb37a;color:#1a0f05;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:600}.list .need{margin-top:4px}.needs{margin-top:6px}</style></head><body>
 <header><div class="w"><h1><button id="tLeads" aria-label="Elysoir team desk, go to the home page">Elysoir team desk</button></h1><nav id="nav" hidden><button id="tTeam">Team</button><button id="meB"></button></nav></div></header>
 <div id="note" role="status" hidden><div class="w" id="noteT"></div></div>
 <main class="w">
@@ -56,4 +56,4 @@ details{border-top:1px solid var(--line)}.in details+details{margin-top:-24px}.n
 <div class="sec"><h3>Already sent some from Excel?</h3><p>Mark them with the numbers from the sheet, so nobody gets the same email twice. They won't count towards today.</p><form id="done" class="r"><div><label for="dA">From number</label><input id="dA" type="number" min="1" max="210" inputmode="numeric" required></div><div><label for="dB">To number</label><input id="dB" type="number" min="1" max="210" inputmode="numeric" required></div><button id="dBtn">Mark as sent</button></form></div>
 <div class="sec"><h3>Someone forgot their PIN?</h3><div class="row" id="pins"></div></div><div class="sec"><h3>Add a teammate</h3><form id="add" class="r one"><div><label for="nm">Name</label><input id="nm" maxlength="20" autocomplete="off" required></div><button>Add name</button></form><p>Then send them the same link. They choose their own PIN the first time.</p></div></div></details></section>
 </main><div id="toast" role="status" hidden><span></span><button>Undo</button></div>
-<script src="config.js?v=13"></script><script src="fb-app.js?v=13"></script><script src="fb-auth.js?v=13"></script><script src="fb-store.js?v=13"></script><script src="app.js?v=13"></script></body></html>
+<script src="config.js?v=14"></script><script src="fb-app.js?v=14"></script><script src="fb-auth.js?v=14"></script><script src="fb-store.js?v=14"></script><script src="app.js?v=14"></script></body></html>

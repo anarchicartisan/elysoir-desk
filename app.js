@@ -31,6 +31,9 @@ const big = l => l.z >= 1e6 ? 2 : l.z >= 5e5 ? 1 : 0;
 // Leads that the robot took out of the queue are kept in the database but not shown.
 const out = l => { const s = state.get(l.id); return s?.st === 'no' && s.by === 'Robot'; };
 const all = () => [...book.values()].filter(l => l.day <= day() && !out(l)).sort((a, b) => big(a) - big(b) || (a.day < b.day ? -1 : a.day > b.day ? 1 : a.k - b.k));
+// Some leads need our postal address in every email. It stands on the last line of their first email.
+const addr = l => (/Instagram: @thechoice\.rat\n(.+)$/.exec(l.m1) || [])[1] || '', kind = l => l.t.replace(/, (add address to follow-up|needs Anurag's address)$/, '');
+const badge = l => addr(l) ? el('b', { className: 'need', textContent: "Needs Anurag's address" }) : '', sign = (l, t) => addr(l) && !t.includes(addr(l)) ? t + '\n' + addr(l) : t;
 const group = s => !s.st || s.st === 'doing' ? 'free' : s.st === 'no' || s.st === 'bounced' ? 'closed' : s.st;
 const sentAt = s => s.sa || 0;
 const live = s => !!s.st && s.st !== 'doing';
@@ -153,21 +156,22 @@ function card(l) {
   } else {
     P.push(...talk(l, s, B));
   }
-  box.replaceChildren(el('div', { className: 'top' }, el('h2', { textContent: l.c }), el('p', { textContent: [l.t, l.co, size(l.z)].filter(Boolean).join(' · ') }), live(s) ? el('div', { className: 'adr' }, el('span', { textContent: l.e }), el('button', { textContent: 'Copy', ariaLabel: 'Copy email address', onclick: () => copy(l.e, 'Email address') })) : ''), el('div', { className: 'in' }, ...P));
+  box.replaceChildren(el('div', { className: 'top' }, el('h2', { textContent: l.c }), el('p', { textContent: [kind(l), l.co, size(l.z)].filter(Boolean).join(' · ') }), addr(l) ? el('p', { className: 'needs' }, badge(l), ' It is already at the end of every ready text. Keep it there.') : '', live(s) ? el('div', { className: 'adr' }, el('span', { textContent: l.e }), el('button', { textContent: 'Copy', ariaLabel: 'Copy email address', onclick: () => copy(l.e, 'Email address') })) : ''), el('div', { className: 'in' }, ...P));
   if (typing && $(typing[0])) { const t = $(typing[0]); t.focus({ preventScroll: true }); t.setSelectionRange(typing[1], typing[2]); t.scrollTop = typing[3]; }
 }
 // Ready answers. Everyone can change them before sending.
+// The postal address is never in this file. It is read from the lead's own first email.
 const C = l => l.c, END = '\n\nElysoir';
 const ANS = {
   yes: ['They are interested', l => l.m2],
-  price: ['They ask the price', l => `Thanks for asking!\n\nOne reel is $49. That's a 30 to 48 second animated story with almost no words, made for ${C(l)}.\n\nWe also have monthly plans, but starting with one reel is fine.\n\nWant me to send the story idea I have for ${C(l)}?` + END],
+  price: ['They ask the price', l => `Thanks for asking!\n\nWe can start with one trial reel for $24.99. That's a 35 to 40 second animated story with almost no words, made for ${C(l)}.\n\nWe also have monthly plans, but starting with the trial reel is fine.\n\nWant me to send the story idea I have for ${C(l)}?` + END],
   show: ['They want examples', l => `Of course. I've added stills from our own work: how a scene starts, and how it looks when it's finished. You can see more on Instagram: @elysoir.studios\n\nI also have a story idea made for ${C(l)}. Want me to send it?` + END],
-  how: ['They ask how it works', l => `It's simple:\n\n1. I send you a story idea for ${C(l)}.\n2. You tell me what to change.\n3. We make it and send you the finished video.\n\nThe first reel is $49. Want me to send the idea?` + END],
+  how: ['They ask how it works', l => `It's simple:\n\n1. I send you a story idea for ${C(l)}.\n2. You tell me what to change.\n3. We make it and send you the finished video.\n\nThe trial reel is $24.99. Want me to send the idea?` + END],
   later: ['Not now', l => `No problem, and thanks for telling me.\n\nI won't keep writing. If you ever want a short animated story for ${C(l)}, just reply here.` + END],
   other: ['They sent me to someone else', () => `Thank you, that helps a lot. I'll write to them.\n\nHave a good day!` + END]
 };
 const guess = t => { t = (t || '').toLowerCase(); return /price|cost|charge|rate|budget|how much|quote|fee/.test(t) ? 'price' : /example|portfolio|sample|previous work|showreel|see your work|your work/.test(t) ? 'show' : /not (interested|looking|now|at the moment|right now)|no budget|no thank|unfortunately|in the future/.test(t) ? 'later' : /how (does|do|would|will)|process|how long|timeline/.test(t) ? 'how' : /forward|contact .*@|reach out to|colleague|right person|marketing team/.test(t) ? 'other' : 'yes'; };
-const follow = l => l.t === 'Agency' ? `Hi ${l.c} team,\n\nJust checking if my last email reached you. We're a small animation studio, and we can help when your team is busy.\n\nShould I send a few more stills?\n\nElysoir\nInstagram: @elysoir.studios\nReply 'no' and I won't write again.` : `Hi ${l.c} team,\n\nJust checking if my last email reached you. I still have that short story idea for ${l.c}.\n\nShould I send it here?\n\nElysoir\nInstagram: @elysoir.studios\nReply 'no' and I won't write again.`;
+const follow = l => sign(l, l.t === 'Agency' ? `Hi ${l.c} team,\n\nJust checking if my last email reached you. We're a small animation studio, and we can help when your team is busy.\n\nShould I send a few more stills?\n\nElysoir\nInstagram: @elysoir.studios\nReply 'no' and I won't write again.` : `Hi ${l.c} team,\n\nJust checking if my last email reached you. I still have that short story idea for ${l.c}.\n\nShould I send it here?\n\nElysoir\nInstagram: @elysoir.studios\nReply 'no' and I won't write again.`);
 const saveDraft = (k, v) => { v ? drafts[k] = v : delete drafts[k]; mem.set('ely-drafts', JSON.stringify(drafts)); };
 // Adds one step to the conversation: e is what goes in the history.
 const step = (l, st, e, msg, clear) => run(async () => {
@@ -204,7 +208,7 @@ function talk(l, s, B) {
       el('p', { className: 'dim', textContent: 'Automatic means a robot sent it, like "We got your message".' }), mode === 'paste' ? el('button', { className: 'link', textContent: 'Cancel', onclick: () => go2(l, noText ? '' : 'help') }) : '');
   } else if (todo === 'follow') N = box('Send one short follow-up', el('div', { className: 'msg', textContent: follow(l) }), paste(), el('div', { className: 'row' }, el('button', { className: 'main', textContent: 'Copy follow-up', onclick: () => copy(follow(l), 'Follow-up') }), find, el('button', { textContent: 'I sent the follow-up', disabled: busy, onclick: () => step(l, 'sent', { f: 1 }, 'Follow-up saved') })), el('button', { className: 'link', textContent: 'They already replied', onclick: () => go2(l, 'paste') }));
   else if (todo) {
-    const k = drafts[l.id + ':k'] || guess(last?.r), ans = ta('ans', ':a', ANS[k][1](l));
+    const k = drafts[l.id + ':k'] || guess(last?.r), ans = ta('ans', ':a', sign(l, ANS[k][1](l)));
     const pick = el('select', { id: 'pick', onchange: e => { saveDraft(l.id + ':a', ''); saveDraft(l.id + ':k', e.target.value); keys.card = ''; draw(); } }, ...Object.entries(ANS).map(([n, [t]]) => el('option', { value: n, textContent: t, selected: n === k })));
     N = box('Answer them', el('div', {}, el('label', { htmlFor: 'pick', textContent: 'What did they say?' }), pick), el('div', {}, el('label', { htmlFor: 'ans', textContent: 'Your answer. You can change it.' }), ans),
       k === 'yes' || k === 'show' ? fold('pics', 'Add these 2 pictures', pic('process.jpg', 'elysoir-process.jpg', 'Stages of an Elysoir scene, from sketch to finished frame', 'How we make it.'), pic('finished.jpg', 'elysoir-finished.jpg', 'A finished Elysoir frame', 'A finished frame.')) : '',
@@ -219,7 +223,7 @@ function talk(l, s, B) {
 const tell = s => due(s) ? 'Follow up' : waits(s) ? 'Answer them' : { sent: 'Waiting', replied: 'Answered', no: 'Said no', bounced: 'Bounced' }[s.st] || (s.st === 'doing' ? s.by + ' is writing' : '');
 function rowOf(l) {
   const s = S(l), a = live(s);
-  return el('button', { className: due(s) || waits(s) ? 'hot' : s.st || '', onclick: () => { show(l); draw(); } }, el('span', {}, l.c, el('small', { textContent: a ? s.by + (sentAt(s) ? ', ' + when(sentAt(s)) : '') : [l.t, size(l.z)].filter(Boolean).join(' · ') })), el('i', { textContent: tell(s) }));
+  return el('button', { className: due(s) || waits(s) ? 'hot' : s.st || '', onclick: () => { show(l); draw(); } }, el('span', {}, l.c, el('small', { textContent: a ? s.by + (sentAt(s) ? ', ' + when(sentAt(s)) : '') : [kind(l), size(l.z)].filter(Boolean).join(' · ') }), badge(l)), el('i', { textContent: tell(s) }));
 }
 let view, homeY = 0, swap = false, popped = false, many = false, feedAll = false;
 try { history.scrollRestoration = 'manual'; } catch {}
